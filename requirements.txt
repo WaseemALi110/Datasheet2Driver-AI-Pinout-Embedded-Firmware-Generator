@@ -1,0 +1,6 @@
+streamlit>=1.38.0
+groq>=0.11.0
+pydantic>=2.9.0
+pymupdf>=1.24.10
+python-dotenv>=1.0.1
+pandas>=2.2.2
