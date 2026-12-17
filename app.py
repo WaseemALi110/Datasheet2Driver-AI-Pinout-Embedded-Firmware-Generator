@@ -13,6 +13,10 @@ from pydantic import BaseModel, Field
 
 load_dotenv()
 
+# Model configuration (Flagship Groq Developer-tier model)
+MODEL_NAME = "openai/gpt-oss-120b"
+
+
 # ==============================================================================
 # 1. PYDANTIC SCHEMAS (Strict Data Contracts Between Workflow Nodes)
 # ==============================================================================
@@ -109,8 +113,8 @@ KEYWORDS = [
 ]
 
 
-def extract_relevant_datasheet_text(pdf_bytes: bytes, max_chars: int = 28000) -> str:
-    """Scores and extracts high-value technical pages so large datasheets fit Groq context."""
+def extract_relevant_datasheet_text(pdf_bytes: bytes, max_chars: int = 32000) -> str:
+    """Scores and extracts high-value technical pages so large datasheets fit cleanly."""
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     scored_pages = []
 
@@ -118,12 +122,10 @@ def extract_relevant_datasheet_text(pdf_bytes: bytes, max_chars: int = 28000) ->
         text = doc[page_num].get_text("text")
         lower_text = text.lower()
         score = sum(lower_text.count(kw) for kw in KEYWORDS)
-        # Boost early pages (usually pinouts & specs)
         if page_num < 5:
             score += 3
         scored_pages.append((score, page_num, text))
 
-    # Sort by relevance score descending, then keep original page order for selected pages
     scored_pages.sort(key=lambda x: x[0], reverse=True)
     selected = []
     total_chars = 0
@@ -147,7 +149,13 @@ def extract_relevant_datasheet_text(pdf_bytes: bytes, max_chars: int = 28000) ->
 # 4. GROQ JSON HELPER & DECOUPLED WORKFLOW NODES
 # ==============================================================================
 
-def call_groq_structured(client: Groq, model: str, system_prompt: str, user_prompt: str, schema_cls: type[BaseModel]) -> Any:
+def call_groq_structured(
+    client: Groq,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    schema_cls: type[BaseModel],
+) -> Any:
     """Calls Groq and validates JSON output against a strict Pydantic schema."""
     schema_json = json.dumps(schema_cls.model_json_schema(), indent=2)
     full_system = (
@@ -178,7 +186,7 @@ def run_node1_extract(client: Groq, datasheet_text: str) -> ExtractionResult:
         "from the provided datasheet text. Never hallucinate hex addresses—use 'N/A' if absent."
     )
     user_prompt = f"Extract component hardware specifications from this datasheet:\n\n{datasheet_text}"
-    return call_groq_structured(client, "llama-3.3-70b-versatile", sys_prompt, user_prompt, ExtractionResult)
+    return call_groq_structured(client, MODEL_NAME, sys_prompt, user_prompt, ExtractionResult)
 
 
 def run_node2_validate(client: Groq, extraction: ExtractionResult, mcu_profile: Dict[str, str]) -> ValidationReport:
@@ -193,7 +201,7 @@ def run_node2_validate(client: Groq, extraction: ExtractionResult, mcu_profile: 
         f"Component Specs:\n{extraction.model_dump_json(indent=2)}\n\n"
         f"Target Microcontroller Profile:\n{json.dumps(mcu_profile, indent=2)}"
     )
-    return call_groq_structured(client, "llama-3.3-70b-versatile", sys_prompt, user_prompt, ValidationReport)
+    return call_groq_structured(client, MODEL_NAME, sys_prompt, user_prompt, ValidationReport)
 
 
 def run_node3_codegen(
@@ -216,7 +224,7 @@ def run_node3_codegen(
         f"Component Extraction Data:\n{extraction.model_dump_json(indent=2)}\n\n"
         f"Hardware Validation Notes:\n{validation.model_dump_json(indent=2)}"
     )
-    return call_groq_structured(client, "llama-3.3-70b-versatile", sys_prompt, user_prompt, GeneratedDriver)
+    return call_groq_structured(client, MODEL_NAME, sys_prompt, user_prompt, GeneratedDriver)
 
 
 # ==============================================================================
@@ -233,14 +241,14 @@ MCU_PROFILES = {
 
 def main() -> None:
     st.set_page_config(
-        page_title="Datasheet-to-Pinout & Driver Generator",
+        page_title="Datasheet2Driver: AI Pinout & Embedded Firmware Generator",
         page_icon="🔌",
         layout="wide",
     )
     init_cache()
 
-    st.title("🔌 Datasheet-to-Pinout & Driver Generator")
-    st.caption("Deterministic **Extract → Validate → Code** AI Workflow powered by Groq & Streamlit")
+    st.title("🔌 Datasheet2Driver: AI Pinout & Embedded Firmware Generator")
+    st.caption(f"Deterministic **Extract → Validate → Code** AI Workflow powered by Groq (`{MODEL_NAME}`) & Streamlit")
 
     # --- Sidebar Configuration ---
     with st.sidebar:
