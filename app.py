@@ -13,12 +13,176 @@ from pydantic import BaseModel, Field
 
 load_dotenv()
 
-# Model configuration (Flagship Groq Developer-tier model)
-MODEL_NAME = "openai/gpt-oss-120b"
+# Each model has its own separate 8,000 TPM free-tier bucket on Groq,
+# so spreading the 3 workflow nodes across models prevents back-to-back rate limits.
+MODEL_NODE1 = "qwen/qwen3.8-27b"       # Fast & accurate structured extraction (8K TPM)
+MODEL_NODE2 = "openai/gpt-oss-20b"     # Fast electrical/logic audit (8K TPM)
+MODEL_NODE3 = "openai/gpt-oss-120b"    # Best code generation quality (8K TPM)
+
+
+def get_secret_api_key() -> str:
+    """Silently loads GROQ_API_KEY from environment/.env or Streamlit secrets."""
+    key = os.getenv("GROQ_API_KEY", "").strip()
+    if not key:
+        try:
+            key = st.secrets.get("GROQ_API_KEY", "").strip()
+        except Exception:
+            key = ""
+    return key
 
 
 # ==============================================================================
-# 1. PYDANTIC SCHEMAS (Strict Data Contracts Between Workflow Nodes)
+# 1. VIBRANT RESPONSIVE UI THEME (CSS)
+# ==============================================================================
+
+def inject_custom_css() -> None:
+    st.markdown(
+        """
+        <style>
+        /* Global responsive canvas */
+        .stApp {
+            background: radial-gradient(circle at 12% 10%, rgba(14, 165, 233, 0.14), transparent 36%),
+                        radial-gradient(circle at 88% 15%, rgba(139, 92, 246, 0.16), transparent 38%),
+                        linear-gradient(160deg, #070b14 0%, #0d1424 55%, #09111f 100%);
+            color: #e2e8f0;
+        }
+
+        /* Hero banner */
+        .hero-card {
+            background: linear-gradient(135deg, rgba(14, 165, 233, 0.18), rgba(139, 92, 246, 0.18));
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            border-radius: 18px;
+            padding: 1.5rem 1.8rem;
+            margin-bottom: 1.25rem;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+            backdrop-filter: blur(10px);
+        }
+        .hero-title {
+            font-size: clamp(1.5rem, 3vw, 2.35rem);
+            font-weight: 800;
+            margin: 0;
+            background: linear-gradient(90deg, #38bdf8, #a78bfa, #34d399);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .hero-subtitle {
+            color: #cbd5e1;
+            margin-top: 0.45rem;
+            font-size: 0.98rem;
+        }
+
+        /* Pipeline stepper pills */
+        .pipeline-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 0.85rem;
+            margin: 0.9rem 0 1.35rem 0;
+        }
+        .step-pill {
+            border-radius: 14px;
+            padding: 0.9rem 1.1rem;
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            background: rgba(15, 23, 42, 0.72);
+            transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .step-pill:hover {
+            transform: translateY(-2px);
+            border-color: rgba(56, 189, 248, 0.6);
+            box-shadow: 0 8px 20px rgba(14, 165, 233, 0.18);
+        }
+        .step-pill.done {
+            border-color: rgba(52, 211, 153, 0.55);
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(15, 23, 42, 0.8));
+        }
+        .step-label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: #94a3b8;
+            font-weight: 700;
+        }
+        .step-title {
+            font-size: 1.02rem;
+            font-weight: 700;
+            color: #f8fafc;
+            margin: 0.18rem 0;
+        }
+        .step-badge {
+            display: inline-block;
+            font-size: 0.73rem;
+            font-weight: 700;
+            padding: 0.18rem 0.55rem;
+            border-radius: 999px;
+            background: rgba(56, 189, 248, 0.2);
+            color: #7dd3fc;
+        }
+        .step-badge.cached {
+            background: rgba(52, 211, 153, 0.22);
+            color: #6ee7b7;
+        }
+
+        /* Metric cards */
+        div[data-testid="stMetric"] {
+            background: rgba(15, 23, 42, 0.78);
+            border: 1px solid rgba(139, 92, 246, 0.35);
+            border-radius: 14px;
+            padding: 0.85rem 1rem;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+        }
+        div[data-testid="stMetricLabel"] {
+            color: #94a3b8 !important;
+            font-weight: 600;
+        }
+        div[data-testid="stMetricValue"] {
+            color: #38bdf8 !important;
+            font-weight: 800;
+        }
+
+        /* Vibrant buttons */
+        div.stButton > button, div.stDownloadButton > button {
+            background: linear-gradient(90deg, #0284c7, #7c3aed);
+            color: #ffffff;
+            border: none;
+            border-radius: 10px;
+            font-weight: 600;
+            transition: transform 0.18s ease, box-shadow 0.18s ease;
+        }
+        div.stButton > button:hover, div.stDownloadButton > button:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 18px rgba(124, 58, 237, 0.4);
+            color: #ffffff;
+        }
+
+        /* Tabs styling */
+        button[data-baseweb="tab"] {
+            border-radius: 10px 10px 0 0;
+            font-weight: 700;
+            color: #cbd5e1;
+        }
+        button[data-baseweb="tab"][aria-selected="true"] {
+            color: #38bdf8 !important;
+            border-bottom-color: #38bdf8 !important;
+        }
+
+        /* Sidebar polish */
+        section[data-testid="stSidebar"] {
+            background: linear-gradient(180deg, #090f1d 0%, #111827 100%);
+            border-right: 1px solid rgba(56, 189, 248, 0.2);
+        }
+
+        /* Mobile tweaks */
+        @media (max-width: 768px) {
+            .hero-card { padding: 1.1rem 1.2rem; }
+            .pipeline-grid { grid-template-columns: 1fr; }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+# ==============================================================================
+# 2. PYDANTIC SCHEMAS (Strict Data Contracts Between Workflow Nodes)
 # ==============================================================================
 
 class PinDefinition(BaseModel):
@@ -69,7 +233,7 @@ class GeneratedDriver(BaseModel):
 
 
 # ==============================================================================
-# 2. DETERMINISTIC HASHING & CACHE LAYER (Prevents Step Repetition)
+# 3. DETERMINISTIC HASHING & CACHE LAYER (Prevents Step Repetition)
 # ==============================================================================
 
 def compute_hash(*items: Any) -> str:
@@ -103,7 +267,7 @@ def clear_node_cache(prefix: str) -> None:
 
 
 # ==============================================================================
-# 3. SMART PDF EXTRACTOR (Filters Relevant Datasheet Pages)
+# 4. SMART PDF EXTRACTOR (Filters Relevant Datasheet Pages under 8K TPM)
 # ==============================================================================
 
 KEYWORDS = [
@@ -113,8 +277,8 @@ KEYWORDS = [
 ]
 
 
-def extract_relevant_datasheet_text(pdf_bytes: bytes, max_chars: int = 32000) -> str:
-    """Scores and extracts high-value technical pages so large datasheets fit cleanly."""
+def extract_relevant_datasheet_text(pdf_bytes: bytes, max_chars: int = 14000) -> str:
+    """Scores and extracts high-value technical pages so requests fit Groq's 8K TPM free limit."""
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     scored_pages = []
 
@@ -131,11 +295,11 @@ def extract_relevant_datasheet_text(pdf_bytes: bytes, max_chars: int = 32000) ->
     total_chars = 0
 
     for score, page_num, text in scored_pages:
-        if score == 0 and total_chars > 6000:
+        if score == 0 and total_chars > 3000:
             continue
         if total_chars + len(text) > max_chars:
             remaining = max_chars - total_chars
-            if remaining > 500:
+            if remaining > 400:
                 selected.append((page_num, text[:remaining]))
             break
         selected.append((page_num, text))
@@ -146,7 +310,7 @@ def extract_relevant_datasheet_text(pdf_bytes: bytes, max_chars: int = 32000) ->
 
 
 # ==============================================================================
-# 4. GROQ JSON HELPER & DECOUPLED WORKFLOW NODES
+# 5. GROQ JSON HELPER & DECOUPLED WORKFLOW NODES
 # ==============================================================================
 
 def call_groq_structured(
@@ -157,11 +321,10 @@ def call_groq_structured(
     schema_cls: type[BaseModel],
 ) -> Any:
     """Calls Groq and validates JSON output against a strict Pydantic schema."""
-    schema_json = json.dumps(schema_cls.model_json_schema(), indent=2)
+    schema_json = json.dumps(schema_cls.model_json_schema())
     full_system = (
-        f"{system_prompt}\n\n"
-        f"You MUST respond ONLY with valid JSON conforming strictly to this JSON Schema:\n"
-        f"{schema_json}"
+        f"{system_prompt}\n"
+        f"Respond ONLY with valid JSON matching this schema:\n{schema_json}"
     )
 
     response = client.chat.completions.create(
@@ -172,25 +335,23 @@ def call_groq_structured(
         ],
         response_format={"type": "json_object"},
         temperature=0.05,
-        max_tokens=4096,
+        max_tokens=2500,
     )
     raw_content = response.choices[0].message.content
     return schema_cls.model_validate_json(raw_content)
 
 
 def run_node1_extract(client: Groq, datasheet_text: str) -> ExtractionResult:
-    """Node 1: Extracts Pinout, Operating Voltages, and Register Map."""
     sys_prompt = (
         "You are an expert Embedded Hardware Engineer. Extract exact pin configurations, "
         "supply voltage limits, logic thresholds, supported serial interfaces, and register maps "
         "from the provided datasheet text. Never hallucinate hex addresses—use 'N/A' if absent."
     )
     user_prompt = f"Extract component hardware specifications from this datasheet:\n\n{datasheet_text}"
-    return call_groq_structured(client, MODEL_NAME, sys_prompt, user_prompt, ExtractionResult)
+    return call_groq_structured(client, MODEL_NODE1, sys_prompt, user_prompt, ExtractionResult)
 
 
 def run_node2_validate(client: Groq, extraction: ExtractionResult, mcu_profile: Dict[str, str]) -> ValidationReport:
-    """Node 2: Audits Electrical & Logic-Level Compatibility against Target MCU."""
     sys_prompt = (
         "You are an Electrical Safety & PCB Design Auditor. Compare the component's extracted "
         "voltage/logic ratings against the user's target microcontroller. Flag over-voltage risks, "
@@ -198,10 +359,10 @@ def run_node2_validate(client: Groq, extraction: ExtractionResult, mcu_profile: 
         "and produce a clear pin-to-pin wiring table."
     )
     user_prompt = (
-        f"Component Specs:\n{extraction.model_dump_json(indent=2)}\n\n"
-        f"Target Microcontroller Profile:\n{json.dumps(mcu_profile, indent=2)}"
+        f"Component Specs:\n{extraction.model_dump_json()}\n\n"
+        f"Target Microcontroller Profile:\n{json.dumps(mcu_profile)}"
     )
-    return call_groq_structured(client, MODEL_NAME, sys_prompt, user_prompt, ValidationReport)
+    return call_groq_structured(client, MODEL_NODE2, sys_prompt, user_prompt, ValidationReport)
 
 
 def run_node3_codegen(
@@ -211,7 +372,6 @@ def run_node3_codegen(
     firmware_target: str,
     bus_choice: str,
 ) -> GeneratedDriver:
-    """Node 3: Generates Ready-to-Flash Embedded Driver Code."""
     sys_prompt = (
         "You are a Senior Embedded Firmware Engineer. Write clean, production-grade, well-commented "
         "driver code using the exact register hex addresses and bit masks provided. Include register "
@@ -221,14 +381,14 @@ def run_node3_codegen(
     user_prompt = (
         f"Target Framework: {firmware_target}\n"
         f"Selected Bus: {bus_choice}\n\n"
-        f"Component Extraction Data:\n{extraction.model_dump_json(indent=2)}\n\n"
-        f"Hardware Validation Notes:\n{validation.model_dump_json(indent=2)}"
+        f"Component Extraction Data:\n{extraction.model_dump_json()}\n\n"
+        f"Hardware Validation Notes:\n{validation.model_dump_json()}"
     )
-    return call_groq_structured(client, MODEL_NAME, sys_prompt, user_prompt, GeneratedDriver)
+    return call_groq_structured(client, MODEL_NODE3, sys_prompt, user_prompt, GeneratedDriver)
 
 
 # ==============================================================================
-# 5. STREAMLIT DESKTOP UI & WORKFLOW ORCHESTRATOR
+# 6. STREAMLIT DESKTOP UI & WORKFLOW ORCHESTRATOR
 # ==============================================================================
 
 MCU_PROFILES = {
@@ -239,60 +399,102 @@ MCU_PROFILES = {
 }
 
 
+def render_pipeline_cards(n1_cached: bool, n2_cached: bool, n3_cached: bool) -> None:
+    st.markdown(
+        f"""
+        <div class="pipeline-grid">
+            <div class="step-pill {'done' if n1_cached else ''}">
+                <div class="step-label">Node 1 • {MODEL_NODE1}</div>
+                <div class="step-title">📌 Pinout & Register Extract</div>
+                <span class="step-badge {'cached' if n1_cached else ''}">
+                    {'⚡ Cached' if n1_cached else 'Ready'}
+                </span>
+            </div>
+            <div class="step-pill {'done' if n2_cached else ''}">
+                <div class="step-label">Node 2 • {MODEL_NODE2}</div>
+                <div class="step-title">⚡ Electrical Safety Audit</div>
+                <span class="step-badge {'cached' if n2_cached else ''}">
+                    {'⚡ Cached' if n2_cached else 'Ready'}
+                </span>
+            </div>
+            <div class="step-pill {'done' if n3_cached else ''}">
+                <div class="step-label">Node 3 • {MODEL_NODE3}</div>
+                <div class="step-title">💻 Firmware Driver Code</div>
+                <span class="step-badge {'cached' if n3_cached else ''}">
+                    {'⚡ Cached' if n3_cached else 'Ready'}
+                </span>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def main() -> None:
     st.set_page_config(
         page_title="Datasheet2Driver: AI Pinout & Embedded Firmware Generator",
         page_icon="🔌",
         layout="wide",
     )
+    inject_custom_css()
     init_cache()
 
-    st.title("🔌 Datasheet2Driver: AI Pinout & Embedded Firmware Generator")
-    st.caption(f"Deterministic **Extract → Validate → Code** AI Workflow powered by Groq (`{MODEL_NAME}`) & Streamlit")
+    api_key = get_secret_api_key()
 
-    # --- Sidebar Configuration ---
+    # Hero Header
+    st.markdown(
+        """
+        <div class="hero-card">
+            <h1 class="hero-title">🔌 Datasheet2Driver Studio</h1>
+            <p class="hero-subtitle">
+                Drop a component PDF datasheet to run a zero-repetition
+                <b>Extract → Validate → Code</b> workflow across three dedicated free-tier Groq models.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # --- Sidebar Configuration (API Key completely hidden) ---
     with st.sidebar:
-        st.header("⚙️ Hardware & API Config")
-        api_key = st.text_input(
-            "Groq API Key",
-            value=os.getenv("GROQ_API_KEY", ""),
-            type="password",
-            help="Stored only in memory for this session.",
-        )
+        st.markdown("## ⚙️ Hardware Config")
+        st.caption("🔐 API key is loaded securely from `.env` / secrets.")
 
         st.divider()
-        st.subheader("1. Target Hardware (Triggers Node 2 & 3)")
+        st.subheader("1. Target Hardware")
+        st.caption("Changing this re-runs Nodes 2 & 3 only.")
         selected_mcu_label = st.selectbox("Target Microcontroller", list(MCU_PROFILES.keys()))
         mcu_profile = MCU_PROFILES[selected_mcu_label]
 
-        st.subheader("2. Firmware Target (Triggers Node 3 Only)")
+        st.subheader("2. Firmware Target")
+        st.caption("Changing this re-runs Node 3 only.")
         firmware_target = st.selectbox(
             "Language / Framework",
             ["C++ (Arduino / PlatformIO)", "C (STM32 HAL)", "MicroPython"],
         )
-        bus_choice = st.radio("Communication Interface", ["I2C", "SPI", "UART / GPIO"], horizontal=True)
+        bus_choice = st.radio("Communication Bus", ["I2C", "SPI", "UART / GPIO"], horizontal=True)
 
         st.divider()
         if st.button("🗑️ Clear Entire Workflow Cache", use_container_width=True):
             st.session_state.workflow_cache = {}
             st.rerun()
 
-    # --- File Upload ---
-    uploaded_pdf = st.file_uploader("Upload Component PDF Datasheet (Sensor, ADC, Transceiver, IC)", type=["pdf"])
-
-    if not uploaded_pdf:
-        st.info("👆 Upload a component PDF datasheet above to start the 3-stage workflow.")
+    if not api_key:
+        st.error("🔐 Missing `GROQ_API_KEY`. Add `GROQ_API_KEY=your_key` to a local `.env` file or Streamlit secrets and restart the app.")
         return
 
-    if not api_key:
-        st.warning("⚠️ Enter your Groq API Key in the sidebar to run the workflow.")
+    # --- File Upload ---
+    uploaded_pdf = st.file_uploader("📄 Upload Component PDF Datasheet (Sensor, ADC, Transceiver, IC)", type=["pdf"])
+
+    if not uploaded_pdf:
+        render_pipeline_cards(False, False, False)
+        st.info("👆 Upload a component PDF datasheet above to kick off the 3-stage pipeline.")
         return
 
     client = Groq(api_key=api_key)
     pdf_bytes = uploaded_pdf.getvalue()
     file_hash = compute_hash(pdf_bytes)
 
-    # Unique cache keys per node to guarantee ZERO unnecessary step repetition
     node1_key = f"node1_{file_hash}"
     node2_key = f"node2_{file_hash}_{compute_hash(mcu_profile)}"
     node3_key = f"node3_{file_hash}_{compute_hash(mcu_profile, firmware_target, bus_choice)}"
@@ -315,58 +517,57 @@ def main() -> None:
             clear_node_cache(node3_key)
             st.rerun()
 
-    # --- Execute Workflow Pipeline ---
+    # Live Pipeline Execution
     try:
-        # NODE 1: EXTRACT
         extraction: ExtractionResult | None = get_cached(node1_key)
         with st.status(
-            f"Node 1: Pinout & Register Extraction {'⚡ (Cached)' if extraction else '⏳ (Running...)'}",
+            f"Node 1 ({MODEL_NODE1}): Pinout & Register Extraction {'⚡ Cached' if extraction else '⏳ Running...'}",
             state="complete" if extraction else "running",
         ) as status1:
             if extraction is None:
-                st.write("Scanning PDF for pinout, electrical specs, and register maps...")
+                st.write("Scanning high-value datasheet pages (≤14,000 chars)...")
                 relevant_text = extract_relevant_datasheet_text(pdf_bytes)
                 extraction = run_node1_extract(client, relevant_text)
                 set_cached(node1_key, extraction)
-                status1.update(label="Node 1: Pinout & Register Extraction ✅ (Completed)", state="complete")
+                status1.update(label=f"Node 1 ({MODEL_NODE1}): Extraction Complete ✅", state="complete")
             else:
-                st.write("Loaded extracted pinout & register JSON from session cache.")
+                st.write("Loaded extracted pinout & register JSON from cache.")
 
-        # NODE 2: VALIDATE
         validation: ValidationReport | None = get_cached(node2_key)
         with st.status(
-            f"Node 2: Voltage & Logic Safety Audit {'⚡ (Cached)' if validation else '⏳ (Running...)'}",
+            f"Node 2 ({MODEL_NODE2}): Voltage & Logic Safety Audit {'⚡ Cached' if validation else '⏳ Running...'}",
             state="complete" if validation else "running",
         ) as status2:
             if validation is None:
-                st.write(f"Checking compatibility against **{mcu_profile['mcu']} ({mcu_profile['logic_level']})**...")
+                st.write(f"Auditing compatibility against **{mcu_profile['mcu']} ({mcu_profile['logic_level']})**...")
                 validation = run_node2_validate(client, extraction, mcu_profile)
                 set_cached(node2_key, validation)
-                status2.update(label="Node 2: Voltage & Logic Safety Audit ✅ (Completed)", state="complete")
+                status2.update(label=f"Node 2 ({MODEL_NODE2}): Safety Audit Complete ✅", state="complete")
             else:
-                st.write("Loaded electrical audit & wiring table from session cache.")
+                st.write("Loaded electrical audit & wiring table from cache.")
 
-        # NODE 3: CODEGEN
         driver: GeneratedDriver | None = get_cached(node3_key)
         with st.status(
-            f"Node 3: Firmware Driver Generation {'⚡ (Cached)' if driver else '⏳ (Running...)'}",
+            f"Node 3 ({MODEL_NODE3}): Firmware Driver Generation {'⚡ Cached' if driver else '⏳ Running...'}",
             state="complete" if driver else "running",
         ) as status3:
             if driver is None:
                 st.write(f"Generating **{firmware_target}** driver for **{bus_choice}**...")
                 driver = run_node3_codegen(client, extraction, validation, firmware_target, bus_choice)
                 set_cached(node3_key, driver)
-                status3.update(label="Node 3: Firmware Driver Generation ✅ (Completed)", state="complete")
+                status3.update(label=f"Node 3 ({MODEL_NODE3}): Firmware Generated ✅", state="complete")
             else:
-                st.write("Loaded generated firmware code from session cache.")
+                st.write("Loaded generated firmware code from cache.")
 
     except Exception as exc:
         st.error(f"Workflow execution failed: {exc}")
         return
 
-    # --- Render Results in Structured Tabs ---
+    # Refresh top status cards to reflect completed/cached state
+    render_pipeline_cards(True, True, True)
+
     st.divider()
-    st.subheader(f"Component Detected: `{extraction.component_name}`")
+    st.subheader(f"🔬 Component Detected: `{extraction.component_name}`")
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Supply Min (VDD)", extraction.supply_voltage_min)
